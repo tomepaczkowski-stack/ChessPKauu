@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Szachy — odwrócone (PAWEŁ KALETKA)</title>
+<style>
+  :root{
+    --light:#f0d9b5;
+    --dark:#b58863;
+    --accent: rgba(255,255,255,0.85);
+  }
+  body{
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    margin: 0;
+    min-height: 100vh;
+    display:flex;
+    gap:24px;
+    align-items:flex-start;
+    justify-content:center;
+    padding:24px;
+    background: linear-gradient(180deg,#111827 0%, #0b1220 100%);
+    color:#e6edf3;
+  }
+
+  .container{
+    display:flex;
+    gap:20px;
+    align-items:flex-start;
+  }
+
+  .board-wrap{
+    background: rgba(255,255,255,0.04);
+    padding: 12px;
+    border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+  }
+
+  .board{
+    display:grid;
+    grid-template-columns: repeat(8,64px);
+    grid-template-rows: repeat(8,64px);
+    gap:0;
+    user-select:none;
+  }
+
+  .square{
+    width:64px;
+    height:64px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:34px;
+    cursor:pointer;
+  }
+
+  .light{ background: var(--light); color:#222; }
+  .dark{ background: var(--dark); color:#111; }
+
+  .square.selected{
+    outline: 3px solid #3b82f6;
+    box-shadow: 0 0 0 4px rgba(59,130,246,0.12) inset;
+  }
+
+  .square.legal{
+    box-shadow: inset 0 0 0 4px rgba(34,197,94,0.25);
+  }
+
+  .square.last-move{
+    background: linear-gradient(90deg, rgba(255,255,0,0.12), transparent);
+  }
+
+  .info{
+    max-width:300px;
+  }
+
+  .info h2{ margin:0 0 8px; font-size:18px;}
+  .info p{ margin:6px 0; color:#cbd5e1;}
+
+  .btn{
+    display:inline-block;
+    padding:8px 12px;
+    border-radius:8px;
+    background:linear-gradient(180deg,#111827,#0b1220);
+    border:1px solid rgba(255,255,255,0.06);
+    color:#fff;
+    cursor:pointer;
+    margin-top:8px;
+  }
+
+  .overlay{
+    position:fixed;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    pointer-events:none;
+    z-index:999;
+  }
+  .paweł{
+    font-size:72px;
+    font-weight:900;
+    padding:20px 36px;
+    border-radius:16px;
+    transform:scale(1);
+    text-align:center;
+    pointer-events:none;
+    mix-blend-mode:screen;
+    animation: flash 1s linear infinite;
+    text-shadow: 0 6px 20px rgba(0,0,0,0.6);
+    display:none;
+  }
+
+  @keyframes flash {
+    0%{ filter: drop-shadow(0 0 6px rgba(255,0,0,0.9)); opacity:1;}
+    25%{ filter: drop-shadow(0 0 12px rgba(0,255,0,0.9)); transform:scale(1.02); opacity:1;}
+    50%{ filter: drop-shadow(0 0 18px rgba(0,0,255,0.9)); transform:scale(1.04); opacity:1;}
+    75%{ filter: drop-shadow(0 0 12px rgba(255,255,0,0.9)); transform:scale(1.02); opacity:1;}
+    100%{ filter: drop-shadow(0 0 6px rgba(255,0,255,0.9)); opacity:1;}
+  }
+
+  .status{
+    margin-top:12px;
+    font-weight:700;
+  }
+
+  .captured{
+    margin-top:12px;
+    display:flex;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  .captured .piece{ font-size:26px; opacity:0.9; }
+
+  .controls{ margin-top:8px; }
+
+  /* mobile */
+  @media (max-width:700px){
+    .board{ grid-template-columns: repeat(8,44px); grid-template-rows: repeat(8,44px); }
+    .square{ width:44px; height:44px; font-size:22px;}
+    .paweł{ font-size:44px; padding:12px 18px;}
+  }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="board-wrap">
+      <div id="board" class="board" aria-label="Szachownica"></div>
+    </div>
+
+    <div class="info">
+      <h2>Interaktywne szachy — odwrócone</h2>
+      <p>Zasady: legalne ruchy (w tym promocja, roszada, en passant). Piony i figury są zamienione — na "back-rank" (rząd przy krawędzi) stoją <strong>piony</strong>, a przed nimi <strong>figury</strong>. Białe na górze, czarne na dole.</p>
+
+      <div class="status" id="status">Tura: <span id="turn">Białe</span></div>
+      <div class="controls">
+        <button id="resetBtn" class="btn">Resetuj pozycję</button>
+        <button id="flipBtn" class="btn">Odwróć widok</button>
+      </div>
+
+      <div class="captured">
+        <div>
+          <strong>Zbite białe:</strong>
+          <div id="capturedWhite"></div>
+        </div>
+        <div>
+          <strong>Zbite czarne:</strong>
+          <div id="capturedBlack"></div>
+        </div>
+      </div>
+
+      <p style="margin-top:12px; color:#9aa7b7; font-size:13px;">
+        Sterowanie: kliknij figurę, następnie kliknij pole docelowe. Podświetlane są legalne ruchy.
+      </p>
+    </div>
+  </div>
+
+  <div class="overlay">
+    <div id="paweł" class="paweł">PAWEŁ KALETKA</div>
+  </div>
+
+<script>
+/*
+  Prosty silnik szachowy w JS:
+  - Reprezentacja: 8x8 array, each cell null or {type:'p','r','n','b','q','k', color:'w'|'b'}
+  - Zamienione piony i figury przy ustawieniu początkowym:
+      Rząd 0 (górny): White pawns
+      Rząd 1: White major pieces (R,N,B,Q,K,B,N,R)
+      ...
+      Rząd 6: Black major pieces
+      Rząd 7 (dolny): Black pawns
+  - White at top, black at bottom.
+  - Obsługa: legalne ruchy, szach, mat, promocja, en passant, roszada.
+  - Interfejs: click-to-move, highlight legal moves, show big flashing PAWEŁ on capture.
+*/
+
+// Unicode symbols
+const PIECE_SYMBOLS = {
+  w: { k:'♔', q:'♕', r:'♖', b:'♗', n:'♘', p:'♙' },
+  b: { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟' }
+};
+
+const boardEl = document.getElementById('board');
+const turnEl = document.getElementById('turn');
+const statusEl = document.getElementById('status');
+const pawełEl = document.getElementById('paweł');
+const capturedWhiteEl = document.getElementById('capturedWhite');
+const capturedBlackEl = document.getElementById('capturedBlack');
+const resetBtn = document.getElementById('resetBtn');
+const flipBtn = document.getElementById('flipBtn');
+
+let board = [];
+let selected = null;
+let legalMoves = [];
+let turn = 'w'; // w = white (on top), b = black (bottom)
+let lastMove = null;
+let orientationFlipped = false;
+let captured = { w: [], b: [] };
+
+// game state for special moves
+let castlingRights = { w: {K:true, Q:true}, b:{K:true, Q:true} };
+let enPassantTarget = null; // square like {r,c}
+let halfmoveClock = 0;
+let fullmoveNumber = 1;
+
+function createEmptyBoard(){
+  board = new Array(8);
+  for(let r=0;r<8;r++){ board[r] = new Array(8).fill(null); }
+}
+
+function setupInitialSwapped(){
+  createEmptyBoard();
+
+  // white on top (ranks 0 and 1), black bottom (6 and 7)
+  // back-rank = pawns, front-rank = pieces (swapped)
+  // White top:
+  for(let c=0;c<8;c++) board[0][c] = {type:'p', color:'w'};
+  const whitePiecesOrder = ['r','n','b','q','k','b','n','r'];
+  for(let c=0;c<8;c++) board[1][c] = {type:whitePiecesOrder[c], color:'w'};
+
+  // Empty middle
+  for(let r=2;r<=5;r++) for(let c=0;c<8;c++) board[r][c] = null;
+
+  // Black bottom:
+  const blackPiecesOrder = ['r','n','b','q','k','b','n','r'];
+  for(let c=0;c<8;c++) board[6][c] = {type:blackPiecesOrder[c], color:'b'};
+  for(let c=0;c<8;c++) board[7][c] = {type:'p', color:'b'};
+
+  // reset game state
+  turn = 'w';
+  castlingRights = { w: {K:true, Q:true}, b:{K:true, Q:true} };
+  enPassantTarget = null;
+  halfmoveClock = 0;
+  fullmoveNumber = 1;
+  selected = null;
+  legalMoves = [];
+  lastMove = null;
+  captured = { w: [], b: [] };
+  updateUI();
+}
+
+function inBounds(r,c){ return r>=0 && r<8 && c>=0 && c<8; }
+
+function cloneBoard(b){
+  return b.map(row => row.map(cell => cell ? {...cell} : null));
+}
+
+// find king position for color
+function findKing(b, color){
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+    const p = b[r][c];
+    if(p && p.type==='k' && p.color===color) return {r,c};
+  }
+  return null;
+}
+
+// determine if square attacked by color 'byColor'
+function isAttacked(b, r, c, byColor){
+  // For each piece of byColor, check if it can move to r,c ignoring checks
+  for(let rr=0; rr<8; rr++) for(let cc=0; cc<8; cc++){
+    const p = b[rr][cc];
+    if(!p || p.color!==byColor) continue;
+    const moves = pseudoMovesForPiece(b, rr, cc, p, /*forAttackCheck=*/true);
+    for(const m of moves) if(m.r===r && m.c===c) return true;
+  }
+  return false;
+}
+
+// generate pseudo-legal moves (not checking for leaving own king in check)
+// if forAttackCheck true, pawns generate attacks only (used in isAttacked)
+function pseudoMovesForPiece(b, r, c, piece, forAttackCheck=false){
+  const res = [];
+  const dir = piece.color === 'w' ? 1 : -1; // white on top moves "down" (increasing r)
+  if(piece.type==='p'){
+    // pawn moves (note: orientation is white on top)
+    // attacks:
+    const attackOffsets = [[1,1],[1,-1]].map(o => ({r:r+o[0]*dir, c:c+o[1]}));
+    for(const a of attackOffsets){
+      if(inBounds(a.r,a.c)){
+        if(forAttackCheck){
+          res.push({r:a.r,c:a.c});
+        } else {
+          const target = b[a.r][a.c];
+          if(target && target.color !== piece.color){
+            res.push({r:a.r,c:a.c, capture:true});
+          }
+          // en passant capture handled outside (we will add possible en passant later)
+        }
+      }
+    }
+    if(forAttackCheck) return res;
+    // forward one
+    const oneR = r + dir;
+    if(inBounds(oneR,c) && !b[oneR][c]){
+      res.push({r:oneR,c:c});
+      // forward two from starting square (starting depends on swapped setup: pawns at rank 0 for white or 7 for black)
+      const startRank = (piece.color==='w') ? 0 : 7; // since pawns are at back-rank in this variant
+      const twoR = r + 2*dir;
+      if(r === startRank && inBounds(twoR,c) && !b[twoR][c]) {
+        res.push({r:twoR,c:c, double:true});
+      }
+    }
+    return res;
+  }
+
+  if(piece.type==='n'){
+    const offs = [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]];
+    for(const o of offs){
+      const rr = r+o[0], cc=c+o[1];
+      if(!inBounds(rr,cc)) continue;
+      const t = b[rr][cc];
+      if(!t || t.color!==piece.color) res.push({r:rr,c:cc, capture: !!t});
+    }
+    return res;
+  }
+
+  if(piece.type==='b' || piece.type==='r' || piece.type==='q'){
+    const dirs = [];
+    if(piece.type==='b' || piece.type==='q') dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+    if(piece.type==='r' || piece.type==='q') dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+    for(const d of dirs){
+      let rr=r+d[0], cc=c+d[1];
+      while(inBounds(rr,cc)){
+        const t = b[rr][cc];
+        if(!t) { res.push({r:rr,c:cc}); }
+        else {
+          if(t.color !== piece.color) res.push({r:rr,c:cc, capture:true});
+          break;
+        }
+        rr+=d[0]; cc+=d[1];
+      }
+    }
+    return res;
+  }
+
+  if(piece.type==='k'){
+    const offs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    for(const o of offs){
+      const rr=r+o[0], cc=c+o[1];
+      if(!inBounds(rr,cc)) continue;
+      const t = b[rr][cc];
+      if(!t || t.color!==piece.color) res.push({r:rr,c:cc, capture: !!t});
+    }
+    // castling will be added outside in legal moves generator (it depends on rook/king unmoved and checks)
+    return res;
+  }
+
+  return res;
+}
+
+// generate legal moves for piece at r,c (taking into account checks)
+function legalMovesFor(b, r, c){
+  const p = b[r][c];
+  if(!p) return [];
+  let moves = pseudoMovesForPiece(b, r, c, p);
+
+  // Pawn: add en passant capture if available
+  if(p.type==='p' && enPassantTarget){
+    if(Math.abs(enPassantTarget.c - c)===1 && enPassantTarget.r === r + (p.color==='w'?1:-1)) {
+      // this would be an attack square
+      moves.push({r:enPassantTarget.r, c:enPassantTarget.c, enpassant:true, capture:true});
+    }
+  }
+
+  // King: add castling if applicable and safe
+  if(p.type==='k'){
+    const rights = castlingRights[p.color];
+    const row = (p.color==='w') ? 1 : 6; // note: because of swapped layout, kings are on row 1 for white, 6 for black initially
+    // But a king can castle only if it's on its original file and hasn't moved. We'll check presence and path.
+    if(rights.K){
+      // king-side rook is at file 7 (c=7)
+      // path squares between king and rook: c+1..6 for default? need to deduce depending where king is
+      const rookC = 7;
+      const step = (rookC > c) ? 1 : -1;
+      let pathClear = true;
+      for(let cc=Math.min(c,rookC)+1; cc<Math.max(c,rookC); cc++){
+        if(b[row][cc]) { pathClear=false; break; }
+      }
+      if(pathClear){
+        // ensure squares king passes through not attacked, and king not in check
+        const passSquares = [ {r:row, c:c}, {r:row, c:c+1}, {r:row, c:c+2} ];
+        let ok=true;
+        for(const s of passSquares){
+          const cloned = cloneBoard(b);
+          // simulate king at s
+          cloned[r][c]=null;
+          cloned[s.r][s.c]={...p};
+          if(isAttacked(cloned, s.r, s.c, p.color==='w'?'b':'w')) { ok=false; break; }
+        }
+        if(ok) moves.push({r:row, c:c+2, castle:'K'});
+      }
+    }
+    if(rights.Q){
+      const rookC = 0;
+      let pathClear = true;
+      for(let cc=Math.min(c,rookC)+1; cc<Math.max(c,rookC); cc++){
+        if(b[row][cc]) { pathClear=false; break; }
+      }
+      if(pathClear){
+        const passSquares = [ {r:row,c:c}, {r:row, c:c-1}, {r:row, c:c-2} ];
+        let ok=true;
+        for(const s of passSquares){
+          const cloned = cloneBoard(b);
+          cloned[r][c]=null;
+          cloned[s.r][s.c]={...p};
+          if(isAttacked(cloned, s.r, s.c, p.color==='w'?'b':'w')) { ok=false; break; }
+        }
+        if(ok) moves.push({r:row, c:c-2, castle:'Q'});
+      }
+    }
+  }
+
+  // Filter moves that leave own king in check
+  const legal = [];
+  for(const m of moves){
+    const b2 = cloneBoard(b);
+    const movingPiece = b2[r][c];
+    // handle en passant capture removal of pawn behind
+    if(m.enpassant){
+      const victimR = r;
+      const victimC = m.c;
+      b2[victimR][victimC] = null;
+    }
+    // normal capture/replace
+    b2[m.r][m.c] = {...movingPiece};
+    b2[r][c] = null;
+    // handle castling rook move
+    if(m.castle){
+      if(m.castle==='K'){
+        const rookFromC = 7;
+        const rookToC = m.c - 1;
+        b2[m.r][rookToC] = {...b2[m.r][rookFromC]};
+        b2[m.r][rookFromC] = null;
+      } else if(m.castle==='Q'){
+        const rookFromC = 0;
+        const rookToC = m.c + 1;
+        b2[m.r][rookToC] = {...b2[m.r][rookFromC]};
+        b2[m.r][rookFromC] = null;
+      }
+    }
+    // find own king
+    const kingPos = findKing(b2, p.color);
+    if(!kingPos) continue;
+    // if king is attacked -> illegal
+    if(isAttacked(b2, kingPos.r, kingPos.c, p.color==='w'?'b':'w')) continue;
+    legal.push(m);
+  }
+
+  return legal;
+}
+
+// return all legal moves for color
+function allLegalMovesForColor(b, color){
+  const res = [];
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+    const p = b[r][c];
+    if(!p || p.color!==color) continue;
+    const moves = legalMovesFor(b, r, c);
+    for(const m of moves) res.push({from:{r,c}, to:m});
+  }
+  return res;
+}
+
+// apply move (assumed legal)
+function applyMove(fromR, fromC, move){
+  const piece = board[fromR][fromC];
+  let capturedPiece = null;
+  // handle en passant
+  if(move.enpassant){
+    const victimR = fromR;
+    const victimC = move.c;
+    capturedPiece = board[victimR][victimC];
+    board[victimR][victimC] = null;
+    showPaweł();
+  } else {
+    if(board[move.r][move.c]){
+      capturedPiece = board[move.r][move.c];
+      showPaweł();
+    }
+  }
+
+  // move piece
+  board[move.r][move.c] = {...piece};
+  board[fromR][fromC] = null;
+
+  // handle castling rook move
+  if(move.castle){
+    if(move.castle==='K'){
+      const rookFromC = 7;
+      const rookToC = move.c - 1;
+      board[move.r][rookToC] = {...board[move.r][rookFromC]};
+      board[move.r][rookFromC] = null;
+    } else if(move.castle==='Q'){
+      const rookFromC = 0;
+      const rookToC = move.c + 1;
+      board[move.r][rookToC] = {...board[move.r][rookFromC]};
+      board[move.r][rookFromC] = null;
+    }
+  }
+
+  // update castling rights if king or rook moved/captured
+  if(piece.type==='k'){
+    castlingRights[piece.color].K = false;
+    castlingRights[piece.color].Q = false;
+  }
+  if(piece.type==='r'){
+    // if rook moves from original file, remove corresponding right
+    const startRank = (piece.color==='w')?1:6;
+    if(fromR===startRank && fromC===0) castlingRights[piece.color].Q = false;
+    if(fromR===startRank && fromC===7) castlingRights[piece.color].K = false;
+  }
+  if(capturedPiece && capturedPiece.type==='r'){
+    // if rook captured on its original square, revoke rights of that color
+    const startRank = (capturedPiece.color==='w')?1:6;
+    if(move.r===startRank && move.c===0) castlingRights[capturedPiece.color].Q = false;
+    if(move.r===startRank && move.c===7) castlingRights[capturedPiece.color].K = false;
+  }
+
+  // set en passant target if pawn did double move
+  if(piece.type==='p' && move.double){
+    enPassantTarget = { r: fromR + (piece.color==='w'?1:-1), c: fromC };
+  } else {
+    enPassantTarget = null;
+  }
+
+  // handle promotion (if pawn reaches far end)
+  const promotionRank = (piece.color==='w')?7:0;
+  if(piece.type==='p' && move.r === promotionRank){
+    // auto promote to queen
+    board[move.r][move.c].type = 'q';
+  }
+
+  // record capture
+  if(capturedPiece){
+    captured[capturedPiece.color].push(capturedPiece);
+    updateCapturedUI();
+  }
+
+  lastMove = {from:{r:fromR,c:fromC}, to:{r:move.r,c:move.c}, piece:piece, capture:!!capturedPiece };
+
+  // halfmove/ fullmove
+  if(piece.type==='p' || capturedPiece) halfmoveClock = 0; else halfmoveClock++;
+  if(turn==='b') fullmoveNumber++;
+
+  // switch turn
+  turn = (turn==='w') ? 'b' : 'w';
+  updateUI();
+
+  // check for checkmate/stalemate
+  const movesNext = allLegalMovesForColor(board, turn);
+  const kingPos = findKing(board, turn);
+  if(movesNext.length===0){
+    if(kingPos && isAttacked(board, kingPos.r, kingPos.c, turn==='w'?'b':'w')){
+      alert((turn==='w' ? 'Czarny' : 'Biały') + ' wygrał — mat!');
+    } else {
+      alert('Remis — pat!');
+    }
+  }
+}
+
+// helper: show big PAWEŁ with color animation briefly
+let pawełTimeout = null;
+function showPaweł(){
+  pawełEl.style.display = 'block';
+  // random background gradient
+  pawełEl.style.background = `linear-gradient(90deg, rgba(${randColor()},0.95), rgba(${randColor()},0.95))`;
+  pawełEl.style.webkitTextStroke = '1px rgba(0,0,0,0.2)';
+  if(pawełTimeout) clearTimeout(pawełTimeout);
+  pawełTimeout = setTimeout(()=> {
+    pawełEl.style.display = 'none';
+  }, 1600);
+}
+function randColor(){ return `${Math.floor(Math.random()*200)+20},${Math.floor(Math.random()*200)+20},${Math.floor(Math.random()*200)+20}`; }
+
+function updateCapturedUI(){
+  capturedWhiteEl.innerHTML = captured.w.map(p=> `<span class="piece">${PIECE_SYMBOLS[p.color][p.type]}</span>`).join('');
+  capturedBlackEl.innerHTML = captured.b.map(p=> `<span class="piece">${PIECE_SYMBOLS[p.color][p.type]}</span>`).join('');
+}
+
+// render board
+function updateUI(){
+  boardEl.innerHTML = '';
+  // create squares in map order; we allow flipping view
+  const rows = [...Array(8).keys()];
+  const cols = [...Array(8).keys()];
+  if(orientationFlipped) rows.reverse(), cols.reverse();
+
+  for(const r of rows){
+    for(const c of cols){
+      const sq = document.createElement('div');
+      const boardR = r;
+      const boardC = c;
+      // determine original coordinates (if flipped)
+      const realR = orientationFlipped ? 7 - r : r;
+      const realC = orientationFlipped ? 7 - c : c;
+
+      sq.classList.add('square');
+      const isLight = ((realR + realC) % 2 === 0);
+      sq.classList.add(isLight? 'light':'dark');
+
+      // highlight last move
+      if(lastMove){
+        if((lastMove.from.r===realR && lastMove.from.c===realC) || (lastMove.to.r===realR && lastMove.to.c===realC)){
+          sq.classList.add('last-move');
+        }
+      }
+
+      // piece
+      const p = board[realR][realC];
+      if(p){
+        const span = document.createElement('div');
+        span.textContent = PIECE_SYMBOLS[p.color][p.type] || '?';
+        sq.appendChild(span);
+      }
+
+      // selection & legal highlights
+      if(selected && selected.r===realR && selected.c===realC) sq.classList.add('selected');
+      for(const m of legalMoves){
+        if(m.r===realR && m.c===realC) sq.classList.add('legal');
+      }
+
+      sq.addEventListener('click', ()=> onSquareClick(realR, realC));
+      boardEl.appendChild(sq);
+    }
+  }
+
+  turnEl.textContent = (turn==='w') ? 'Białe (na górze)' : 'Czarne (na dole)';
+  updateCapturedUI();
+}
+
+function onSquareClick(r,c){
+  const p = board[r][c];
+  if(selected){
+    // if clicked same selected piece -> deselect
+    if(selected.r===r && selected.c===c){
+      selected = null; legalMoves = []; updateUI(); return;
+    }
+    // check if clicked a legal move
+    const move = legalMoves.find(m => m.r===r && m.c===c);
+    if(move){
+      applyMove(selected.r, selected.c, move);
+      selected = null; legalMoves = [];
+      return;
+    }
+    // otherwise if clicked piece of current player, select it
+    if(p && p.color === turn){
+      selected = {r,c}; legalMoves = legalMovesFor(board, r, c);
+      updateUI(); return;
+    } else {
+      // clicked empty or enemy piece that's not legal: deselect
+      selected = null; legalMoves = []; updateUI(); return;
+    }
+  } else {
+    // no selected piece yet: if there's a piece of current color, select it
+    if(p && p.color === turn){
+      selected = {r,c};
+      legalMoves = legalMovesFor(board, r, c);
+      updateUI(); return;
+    }
+  }
+}
+
+// initialization
+setupInitialSwapped();
+updateCapturedUI();
+
+// buttons
+resetBtn.addEventListener('click', ()=> {
+  setupInitialSwapped();
+});
+flipBtn.addEventListener('click', ()=> {
+  orientationFlipped = !orientationFlipped;
+  updateUI();
+});
+
+// keyboard: press 'r' to reset
+document.addEventListener('keydown', (e)=>{
+  if(e.key==='r') setupInitialSwapped();
+});
+
+</script>
+</body>
+</html>
